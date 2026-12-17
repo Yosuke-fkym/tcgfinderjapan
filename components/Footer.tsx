@@ -2,11 +2,12 @@
 
 import { getT } from "@/lib/getT";
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { Compass, Info } from "lucide-react";
 import logo from '@/assets/logo.png'
 
 export default function Footer() {
+  const router = useRouter();
   const { locale } = useParams();
   const pathname = usePathname();
 const isBlogPage = pathname.includes("/blog");
@@ -25,7 +26,7 @@ const navLocaleParams = isBlogPage ? "en" : locale;
         <div>
            <div
           className="flex items-center cursor-pointer group shrink-0"
-          // onClick={() => router.push(`/blog`)}
+          onClick={() => router.push("/")}
         >
           <img
             src={logo.src}

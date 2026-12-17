@@ -3,17 +3,19 @@
 import { MetadataRoute } from "next";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
+export const dynamic = "force-dynamic";
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = "https://www.tcgfinderjapan.com";
 
   // Static pages
   const staticRoutes = [
     "",
-    "/ranking",
-    "/contact",
-    "/privacy-policy",
     "/about",
+    "/privacy-policy",
     "/terms",
+    "/contact",
+    "/ranking",
   ];
 
   const staticUrls: MetadataRoute.Sitemap = staticRoutes.map((route) => ({
@@ -86,44 +88,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       }),
     ) ?? [];
 
-  // Categories
-  const { data: categories, error: categoriesError } = await supabaseAdmin
-    .from("blog_categories")
-    .select("slug");
-
-  if (categoriesError) {
-    throw new Error(
-      `Failed to fetch categories for sitemap: ${categoriesError.message}`,
-    );
-  }
-
-  const categoryUrls: MetadataRoute.Sitemap =
-    categories?.map((category) => ({
-        url: `${baseUrl}/blog/category/${category.slug}`,
-        lastModified: new Date(),
-        changeFrequency: "weekly",
-        priority: 0.7,
-      }),
-    ) ?? [];
-
-  // Tags
-  const { data: tags, error: tagsError } = await supabaseAdmin
-    .from("general_blog_tags")
-    .select("slug");
-
-  if (tagsError) {
-    throw new Error(`Failed to fetch tags for sitemap: ${tagsError.message}`);
-  }
-
-  const tagUrls: MetadataRoute.Sitemap =
-    tags?.map((tag) => ({
-        url: `${baseUrl}/blog/tag/${tag.slug}`,
-        lastModified: new Date(),
-        changeFrequency: "weekly",
-        priority: 0.6,
-      }),
-    ) ?? [];
-
   // active shops
   // const { data: shops, error: shopsError } = await supabaseAdmin
   //   .from("shops")
@@ -145,8 +109,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     ...staticUrls,
     ...articleUrls,
-    ...categoryUrls,
-    ...tagUrls,
     // ...cardUrls,
     // ...packUrls,
     // ...shopsUrls,

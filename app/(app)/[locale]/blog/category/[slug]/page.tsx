@@ -83,7 +83,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 },
 
 robots: {
-  index: locale === "en",
+  index: false,
   follow: true,
 },
 

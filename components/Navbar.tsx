@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Button } from "./ui/button";
+import Link from "next/link";
 import { usePathname, useRouter, useParams } from "next/navigation";
 import {
   DropdownMenu,
@@ -182,9 +183,13 @@ const t = getT('en');
         "
       >
         {/* LEFT / LOGO */}
-        <div
+        <Link
+          href="/"
           className="flex items-center cursor-pointer group shrink-0"
-          onClick={() => router.push(`/`)}
+          onClick={(event) => {
+            event.preventDefault();
+            router.push("/");
+          }}
         >
           <img
             src={logo.src}
@@ -199,7 +204,7 @@ const t = getT('en');
               group-hover:opacity-85
             "
           />
-        </div>
+        </Link>
 
         {/* RIGHT */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">

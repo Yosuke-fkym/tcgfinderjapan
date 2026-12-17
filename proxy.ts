@@ -8,6 +8,23 @@ const locales = ["en", "jp"];
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  const fixedPageRedirects: Record<string, string> = {
+    "/en/ranking": "/ranking",
+    "/jp/ranking": "/ranking",
+    "/en/privacy-policy": "/privacy-policy",
+    "/jp/privacy-policy": "/privacy-policy",
+    "/en/terms": "/terms",
+    "/jp/terms": "/terms",
+    "/en/contact": "/contact",
+    "/jp/contact": "/contact",
+  };
+  const fixedPageDestination = fixedPageRedirects[pathname];
+  if (fixedPageDestination) {
+    const redirectUrl = req.nextUrl.clone();
+    redirectUrl.pathname = fixedPageDestination;
+    return NextResponse.redirect(redirectUrl, 301);
+  }
+
   // Skip API and static assets
   if (
     pathname.startsWith("/_next") ||

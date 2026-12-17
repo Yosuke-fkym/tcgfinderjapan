@@ -37,7 +37,7 @@ const nextConfig: NextConfig = {
     return {
       beforeFiles: [
         {
-          source: "/:path((?!api(?:/|$)|_next(?:/|$)|en(?:/|$)|jp(?:/|$)|robots\\.txt$|sitemap\\.xml$|blog$).+)",
+          source: "/:path((?!api(?:/|$)|_next(?:/|$)|en(?:/|$)|jp(?:/|$)|robots\\.txt$|sitemap\\.xml$|favicon\\.ico$|blog$).+)",
           destination: "/en/:path",
         },
       ],
