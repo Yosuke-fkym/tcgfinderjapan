@@ -15,7 +15,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/privacy-policy",
     "/terms",
     "/contact",
-    "/ranking",
   ];
 
   const staticUrls: MetadataRoute.Sitemap = staticRoutes.map((route) => ({
@@ -66,14 +65,48 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
 
   // Published articles
-  const { data: articles, error: articlesError } = await supabaseAdmin
+  const pageSize = 500;
+  const { data: firstPage, error: firstPageError, count } = await supabaseAdmin
     .from("articles")
-    .select("slug, updated_at, is_protected")
-    .eq("status", "published");
-  if (articlesError) {
+    .select("id, slug, updated_at, is_protected", { count: "exact" })
+    .eq("status", "published")
+    .order("id", { ascending: true })
+    .range(0, pageSize - 1);
+  if (firstPageError) {
     throw new Error(
-      `Failed to fetch articles for sitemap: ${articlesError.message}`,
+      `Failed to fetch articles for sitemap: ${firstPageError.message}`,
     );
+  }
+
+  if (count === null) {
+    throw new Error("Failed to count published articles for sitemap.");
+  }
+
+  const articles = firstPage ?? [];
+  let offset = articles.length;
+
+  while (offset < count) {
+    const { data, error } = await supabaseAdmin
+      .from("articles")
+      .select("id, slug, updated_at, is_protected")
+      .eq("status", "published")
+      .order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      throw new Error(
+        `Failed to fetch articles for sitemap at offset ${offset}: ${error.message}`,
+      );
+    }
+
+    if (!data?.length) {
+      throw new Error(
+        `Article pagination ended at offset ${offset} before reaching ${count} published articles.`,
+      );
+    }
+
+    articles.push(...data);
+    offset += data.length;
   }
 
   const articleUrls: MetadataRoute.Sitemap =
