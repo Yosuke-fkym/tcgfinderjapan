@@ -8,6 +8,19 @@ const locales = ["en", "jp"];
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  const localeRootRedirects: Record<string, string> = {
+    "/en": "/",
+    "/en/": "/",
+    "/jp": "/",
+    "/jp/": "/",
+  };
+  const localeRootDestination = localeRootRedirects[pathname];
+  if (localeRootDestination) {
+    const redirectUrl = req.nextUrl.clone();
+    redirectUrl.pathname = localeRootDestination;
+    return NextResponse.redirect(redirectUrl, 308);
+  }
+
   const fixedPageRedirects: Record<string, string> = {
     "/en/ranking": "/ranking",
     "/jp/ranking": "/ranking",
