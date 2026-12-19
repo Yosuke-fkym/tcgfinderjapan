@@ -60,13 +60,13 @@ export async function proxy(req: NextRequest) {
     const redirectPath = cleanPath === "/blog" ? "/" : cleanPath;
     const redirectUrl = req.nextUrl.clone();
     redirectUrl.pathname = redirectPath;
-    return NextResponse.redirect(redirectUrl);
+    return NextResponse.redirect(redirectUrl, 308);
   }
 
   if (pathname === "/blog") {
     const redirectUrl = req.nextUrl.clone();
     redirectUrl.pathname = "/";
-    return NextResponse.redirect(redirectUrl);
+    return NextResponse.redirect(redirectUrl, 308);
   }
 
   const isAuthPage =
