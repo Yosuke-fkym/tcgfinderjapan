@@ -1,6 +1,12 @@
 import { createAuthClient } from "@/lib/supabase/serverAuth";
+import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextRequest, NextResponse } from "next/server";
 import { detectLang } from "@/lib/langTranslation/util";
+
+type PublicReviewer = {
+  id: string;
+  name: string | null;
+};
 
 // ✅ GET → fetch reviews for a shop
 export async function GET(
@@ -9,13 +15,11 @@ export async function GET(
 ) {
   const supabase = await createAuthClient();
   const { id: shopId } = await params;
-  
 
   const { data, error } = await supabase
     .from("reviews")
     .select(`
       *,
-      user:users(id, name, email),
       review_likes(user_id)
     `)
     .eq("shop_id", shopId)
@@ -25,13 +29,39 @@ export async function GET(
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // ✅ add overall rating
-  const formatted = data.map((r) => {
+  const reviews = data ?? [];
+  const userIds = Array.from(
+    new Set(
+      reviews
+        .map((r) => r.user_id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  );
+
+  const usersById = new Map<string, PublicReviewer>();
+  if (userIds.length > 0) {
+    const { data: usersData, error: usersError } = await supabaseAdmin
+      .from("users")
+      .select("id, name")
+      .in("id", userIds);
+
+    if (usersError) {
+      console.error("Failed to fetch reviewer names:", usersError.message);
+    } else {
+      for (const u of usersData ?? []) {
+        usersById.set(u.id, { id: u.id, name: u.name ?? null });
+      }
+    }
+  }
+
+  // ✅ add reviewer { id, name } (never email) and overall rating
+  const formatted = reviews.map((r) => {
     const selection = r.selection_rating ?? r.rating ?? 0;
     const price = r.price_rating ?? r.rating ?? 0;
 
     return {
       ...r,
+      user: r.user_id ? usersById.get(r.user_id) ?? null : null,
       overall_rating: (selection + price) / 2,
     };
   });
