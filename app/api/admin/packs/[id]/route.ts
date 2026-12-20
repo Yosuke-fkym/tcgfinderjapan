@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
+import { privateJson } from "@/lib/http/privateResponse";
 import {
   isSafeOptionalHttpUrl,
   isValidRecordId,
@@ -26,7 +27,7 @@ export async function GET(
 
   const { id } = await params;
   if (!isValidRecordId(id)) {
-    return Response.json({ error: "Invalid pack id" }, { status: 400 });
+    return privateJson({ error: "Invalid pack id" }, { status: 400 });
   }
 
   const { data, error } = await supabaseAdmin
@@ -37,10 +38,10 @@ export async function GET(
 
   if (error) {
     console.error("GET /api/admin/packs/[id] error:", error);
-    return Response.json({ error: "Failed to fetch pack." }, { status: 500 });
+    return privateJson({ error: "Failed to fetch pack." }, { status: 500 });
   }
 
-  return Response.json({
+  return privateJson({
     data,
     error: null,
   });

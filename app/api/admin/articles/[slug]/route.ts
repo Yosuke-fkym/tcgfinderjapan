@@ -9,6 +9,7 @@ import {
   hasValidArticleAccessCookie,
   isValidArticleSlug,
 } from "@/lib/articles/access";
+import { privateJson } from "@/lib/http/privateResponse";
 
 export async function GET(
   req: Request,
@@ -65,7 +66,7 @@ export async function GET(
       : false;
 
     if (!isAdmin && !unlocked) {
-      return Response.json(
+      return privateJson(
         {
           error: "This article is password protected.",
           is_protected: true,
@@ -74,6 +75,9 @@ export async function GET(
         { status: 403 },
       );
     }
+
+    // Unlocked protected content must never be cached by shared proxies/CDNs.
+    return privateJson({ data: safeArticle });
   }
 
   return Response.json({ data: safeArticle });

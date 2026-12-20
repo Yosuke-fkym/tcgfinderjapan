@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
+import { privateJson } from "@/lib/http/privateResponse";
 import {
   extractProductFlags,
   isSafeOptionalHttpUrl,
@@ -38,7 +39,7 @@ export async function GET(
 
   const { id } = await params;
   if (!isValidRecordId(id)) {
-    return Response.json({ error: "Invalid card id" }, { status: 400 });
+    return privateJson({ error: "Invalid card id" }, { status: 400 });
   }
 
   const { data, error } = await supabaseAdmin
@@ -49,10 +50,10 @@ export async function GET(
 
   if (error) {
     console.error("GET /api/admin/cards/[id] error:", error);
-    return Response.json({ error: "Failed to fetch card." }, { status: 500 });
+    return privateJson({ error: "Failed to fetch card." }, { status: 500 });
   }
 
-  return Response.json({ data, error: null });
+  return privateJson({ data, error: null });
 }
 
 // PATCH /api/admin/cards/[id] - Update a card by ID

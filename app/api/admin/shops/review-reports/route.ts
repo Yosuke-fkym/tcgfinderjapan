@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
+import { privateJson } from "@/lib/http/privateResponse";
 import { isValidRecordId } from "@/lib/admin/validation";
 
 const ALLOWED_REPORT_STATUSES = new Set(["pending", "resolved", "dismissed"]);
@@ -33,10 +34,10 @@ export async function GET() {
 
   if (error) {
     console.error("GET /api/admin/shops/review-reports error:", error);
-    return NextResponse.json({ error: "Failed to fetch review reports." }, { status: 500 });
+    return privateJson({ error: "Failed to fetch review reports." }, { status: 500 });
   }
 
-  return NextResponse.json(data);
+  return privateJson(data);
 }
 
 // Admin action to delete the review and mark the report as resolved

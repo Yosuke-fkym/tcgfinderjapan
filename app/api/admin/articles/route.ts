@@ -8,6 +8,7 @@ import {
   computeReadingTimeMinutes,
   isValidArticleSlug,
 } from "@/lib/articles/access";
+import { privateJson } from "@/lib/http/privateResponse";
 import bcrypt from "bcryptjs";
 
 type ArticleRow = {
@@ -88,7 +89,9 @@ export async function GET(req: Request) {
   const { data, error } = await query;
 
   if (error) {
-    return Response.json({ error: error.message }, { status: 400 });
+    return isAdmin
+      ? privateJson({ error: error.message }, { status: 400 })
+      : Response.json({ error: error.message }, { status: 400 });
   }
 
   let result = (data ?? []) as unknown as ArticleRow[];
@@ -120,7 +123,10 @@ export async function GET(req: Request) {
     return article;
   });
 
-  return Response.json({ data: responseData });
+  // Admin responses may include drafts and protected article content — never cache publicly.
+  return isAdmin
+    ? privateJson({ data: responseData })
+    : Response.json({ data: responseData });
 }
 
 // POST /api/admin/articles

@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
+import { privateJson } from "@/lib/http/privateResponse";
 import {
   isSafeOptionalHttpUrl,
   isValidRecordId,
@@ -32,10 +33,10 @@ export async function GET(req: Request) {
 
   if (error) {
     console.error("GET /api/admin/packs error:", error);
-    return Response.json({ error: "Failed to fetch packs." }, { status: 500 });
+    return privateJson({ error: "Failed to fetch packs." }, { status: 500 });
   }
 
-  return Response.json({
+  return privateJson({
     data,
     count,
     page,

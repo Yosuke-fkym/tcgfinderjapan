@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
+import { privateJson } from "@/lib/http/privateResponse";
 import {
   extractProductFlags,
   isSafeOptionalHttpUrl,
@@ -41,10 +42,10 @@ export async function GET(req: Request) {
 
   if (error) {
     console.error("GET /api/admin/cards error:", error);
-    return Response.json({ error: "Failed to fetch cards." }, { status: 500 });
+    return privateJson({ error: "Failed to fetch cards." }, { status: 500 });
   }
 
-  return Response.json({
+  return privateJson({
     data,
     count,
     page,

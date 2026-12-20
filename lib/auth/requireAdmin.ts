@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAuthClient } from "@/lib/supabase/serverAuth";
+import { privateJson } from "@/lib/http/privateResponse";
 
 export type AdminAuthResult =
   | { ok: true; userId: string }
@@ -21,7 +22,7 @@ export async function requireAdmin(): Promise<AdminAuthResult> {
     if (authError || !user) {
       return {
         ok: false,
-        response: NextResponse.json(
+        response: privateJson(
           { error: "Authentication required." },
           { status: 401 },
         ),
@@ -37,7 +38,7 @@ export async function requireAdmin(): Promise<AdminAuthResult> {
     if (profileError || !profile || profile.role !== "admin") {
       return {
         ok: false,
-        response: NextResponse.json(
+        response: privateJson(
           { error: "Admin access required." },
           { status: 403 },
         ),
@@ -48,7 +49,7 @@ export async function requireAdmin(): Promise<AdminAuthResult> {
   } catch {
     return {
       ok: false,
-      response: NextResponse.json(
+      response: privateJson(
         { error: "Authentication required." },
         { status: 401 },
       ),

@@ -6,6 +6,7 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { isValidArticleSlug, isValidUuid } from "@/lib/articles/access";
+import { privateJson } from "@/lib/http/privateResponse";
 import bcrypt from "bcryptjs";
 
 const ALLOWED_STATUSES = new Set(["draft", "published"]);
@@ -22,7 +23,7 @@ export async function GET(
     const { id } = await context.params;
 
     if (!id || !isValidUuid(id)) {
-      return Response.json({ error: "Invalid article id." }, { status: 400 });
+      return privateJson({ error: "Invalid article id." }, { status: 400 });
     }
 
     const { data, error } = await supabaseAdmin
@@ -54,13 +55,13 @@ export async function GET(
       .single();
 
     if (error || !data) {
-      return Response.json({ error: "Article not found." }, { status: 404 });
+      return privateJson({ error: "Article not found." }, { status: 404 });
     }
 
-    return Response.json({ data });
+    return privateJson({ data });
   } catch (err) {
     console.error("GET /api/admin/articles/edit/[id] error:", err);
-    return Response.json({ error: "Server error." }, { status: 500 });
+    return privateJson({ error: "Server error." }, { status: 500 });
   }
 }
 
@@ -76,7 +77,7 @@ export async function PATCH(
     const { id } = await context.params;
 
     if (!id || !isValidUuid(id)) {
-      return Response.json({ error: "Invalid article id." }, { status: 400 });
+      return privateJson({ error: "Invalid article id." }, { status: 400 });
     }
 
     const body = await req.json();
@@ -191,7 +192,7 @@ export async function DELETE(
     const { id } = await context.params;
 
     if (!id || !isValidUuid(id)) {
-      return Response.json({ error: "Invalid article id." }, { status: 400 });
+      return privateJson({ error: "Invalid article id." }, { status: 400 });
     }
 
     const { data: existing, error: fetchError } = await supabaseAdmin

@@ -1,5 +1,6 @@
 import { isShopOpen } from "@/lib/helpers/getShopStatus";
 import { requireAdmin } from "@/lib/auth/requireAdmin";
+import { privateJson } from "@/lib/http/privateResponse";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { Shop } from "@/types/types";
 
@@ -21,7 +22,7 @@ export async function GET() {
 
     if (error) {
       console.error("GET /api/admin/shops/recent error:", error);
-      return Response.json({ error: "Failed to fetch recent shops." }, { status: 500 });
+      return privateJson({ error: "Failed to fetch recent shops." }, { status: 500 });
     }
 
     const formatted = data ?? [];
@@ -38,7 +39,7 @@ export async function GET() {
 
     if (allError) {
       console.error("GET /api/admin/shops/recent stats error:", allError);
-      return Response.json({ error: "Failed to fetch shop stats." }, { status: 500 });
+      return privateJson({ error: "Failed to fetch shop stats." }, { status: 500 });
     }
 
     let opened = 0;
@@ -49,7 +50,7 @@ export async function GET() {
       else closed++;
     });
 
-    return Response.json(
+    return privateJson(
       {
         data: formatted,
         count,
@@ -62,7 +63,7 @@ export async function GET() {
     );
   } catch (err) {
     console.error("GET /api/admin/shops/recent error:", err);
-    return Response.json(
+    return privateJson(
       { error: "Unexpected server error" },
       { status: 500 },
     );
