@@ -117,7 +117,7 @@ longitude
 
   const topShops = relatedShops.slice(0, 6);
 
-  // Related Blog
+  // Related Blog (only expose published, non-protected articles)
   let article = null;
 
   if (card.article_id) {
@@ -129,13 +129,23 @@ longitude
         title,
         slug,
         thumbnail_url,
-        excerpt
+        excerpt,
+        is_protected
       `,
       )
       .eq("id", card.article_id)
-      .single();
+      .eq("status", "published")
+      .maybeSingle();
 
-    article = data;
+    if (data && data.is_protected !== true) {
+      article = {
+        id: data.id,
+        title: data.title,
+        slug: data.slug,
+        thumbnail_url: data.thumbnail_url,
+        excerpt: data.excerpt,
+      };
+    }
   }
 
   return Response.json({
