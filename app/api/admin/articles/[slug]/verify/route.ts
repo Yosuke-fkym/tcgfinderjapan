@@ -1,13 +1,22 @@
 import { NextRequest } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import bcrypt from "bcryptjs";
-import { createHash } from "crypto";
+import {
+  ARTICLE_ACCESS_COOKIE_MAX_AGE,
+  checkVerifyRateLimit,
+  clearVerifyFailures,
+  createArticleAccessToken,
+  getArticleAccessCookieName,
+  isValidArticleSlug,
+  recordVerifyFailure,
+} from "@/lib/articles/access";
 
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
-
-// Short fingerprint of the hash — never exposes the hash itself
-function makeFingerprint(passwordHash: string): string {
-  return createHash("sha256").update(passwordHash).digest("hex").slice(0, 16);
+function getClientIp(req: NextRequest): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    return forwarded.split(",")[0].trim() || "unknown";
+  }
+  return req.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
 export async function POST(
@@ -16,11 +25,28 @@ export async function POST(
 ) {
   try {
     const { slug } = await context.params;
-    const body = await req.json();
-    const { password } = body;
 
-    if (!slug || !password) {
+    if (!slug || !isValidArticleSlug(slug)) {
+      return Response.json({ error: "Invalid article slug." }, { status: 400 });
+    }
+
+    const body = await req.json().catch(() => null);
+    const password = typeof body?.password === "string" ? body.password : "";
+
+    if (!password.trim() || password.length > 256) {
       return Response.json({ error: "Missing required fields." }, { status: 400 });
+    }
+
+    const rateKey = `${getClientIp(req)}:${slug}`;
+    const rateCheck = checkVerifyRateLimit(rateKey);
+    if (!rateCheck.allowed) {
+      return Response.json(
+        { error: "Too many failed attempts. Please try again later." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rateCheck.retryAfterSeconds) },
+        },
+      );
     }
 
     const { data: article, error } = await supabaseAdmin
@@ -41,21 +67,22 @@ export async function POST(
     const valid = await bcrypt.compare(password, article.password_hash);
 
     if (!valid) {
+      recordVerifyFailure(rateKey);
       return Response.json({ error: "Incorrect password. Please try again." }, { status: 401 });
     }
 
-    // ✅ Cookie value now includes a fingerprint of the current password_hash.
-    // When admin changes the password → hash changes → fingerprint changes
-    // → this cookie value no longer matches → user must re-authenticate.
-    const fingerprint  = makeFingerprint(article.password_hash);
-    const cookieName   = `tcg_article_${slug}`;
-    const cookieValue  = `granted:${slug}:${fingerprint}`;
+    clearVerifyFailures(rateKey);
+
+    // HMAC-signed token bound to slug + current password hash fingerprint.
+    // Changing the password changes password_hash -> invalidates all old cookies.
+    const cookieName = getArticleAccessCookieName(slug);
+    const cookieValue = createArticleAccessToken(slug, article.password_hash);
 
     const isProd = process.env.NODE_ENV === "production";
 
     const cookieHeader = [
       `${cookieName}=${cookieValue}`,
-      `Max-Age=${COOKIE_MAX_AGE}`,
+      `Max-Age=${ARTICLE_ACCESS_COOKIE_MAX_AGE}`,
       "Path=/",
       "HttpOnly",
       "SameSite=Lax",
@@ -70,7 +97,7 @@ export async function POST(
       },
     });
   } catch (err) {
-    console.error("POST /api/articles/[slug]/verify error:", err);
+    console.error("POST /api/admin/articles/[slug]/verify error:", err);
     return Response.json({ error: "Server error." }, { status: 500 });
   }
 }

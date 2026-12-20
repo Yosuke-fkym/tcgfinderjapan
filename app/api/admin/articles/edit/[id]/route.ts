@@ -1,21 +1,28 @@
-// app/api/admin/articles/id/[id]/route.ts
+// app/api/admin/articles/edit/[id]/route.ts
 // GET by id (admin edit page load)
-// PATCH — now handles is_protected, password changes, and clear_password
+// PATCH — handles is_protected, password changes, and clear_password
 // DELETE by id
 
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth/requireAdmin";
+import { isValidArticleSlug, isValidUuid } from "@/lib/articles/access";
 import bcrypt from "bcryptjs";
 
-// GET /api/admin/articles/id/[id]
+const ALLOWED_STATUSES = new Set(["draft", "published"]);
+
+// GET /api/admin/articles/edit/[id]
 export async function GET(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   try {
     const { id } = await context.params;
 
-    if (!id) {
-      return Response.json({ error: "Article id is required." }, { status: 400 });
+    if (!id || !isValidUuid(id)) {
+      return Response.json({ error: "Invalid article id." }, { status: 400 });
     }
 
     const { data, error } = await supabaseAdmin
@@ -52,21 +59,24 @@ export async function GET(
 
     return Response.json({ data });
   } catch (err) {
-    console.error("GET /api/admin/articles/id/[id] error:", err);
+    console.error("GET /api/admin/articles/edit/[id] error:", err);
     return Response.json({ error: "Server error." }, { status: 500 });
   }
 }
 
-// PATCH /api/admin/articles/id/[id]
+// PATCH /api/admin/articles/edit/[id]
 export async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   try {
     const { id } = await context.params;
 
-    if (!id) {
-      return Response.json({ error: "Article id is required." }, { status: 400 });
+    if (!id || !isValidUuid(id)) {
+      return Response.json({ error: "Invalid article id." }, { status: 400 });
     }
 
     const body = await req.json();
@@ -88,6 +98,14 @@ export async function PATCH(
       clear_password, // true when admin disables protection
     } = body;
 
+    if (slug !== undefined && !isValidArticleSlug(slug)) {
+      return Response.json({ error: "Invalid article slug format." }, { status: 400 });
+    }
+
+    if (status !== undefined && !ALLOWED_STATUSES.has(status)) {
+      return Response.json({ error: "Invalid article status." }, { status: 400 });
+    }
+
     // ── Resolve password_hash update ─────────────────────────────────────────
 
     let passwordUpdate: { password_hash: string | null } | undefined;
@@ -104,7 +122,7 @@ export async function PATCH(
 
     // ── Update article ────────────────────────────────────────────────────────
 
-    const { error: updateError } = await supabaseAdmin
+    const { data: updated, error: updateError } = await supabaseAdmin
       .from("articles")
       .update({
         ...(title         !== undefined && { title }),
@@ -115,8 +133,8 @@ export async function PATCH(
         ...(category_id   !== undefined && { category_id }),
         ...(status        !== undefined && { status }),
         ...(is_protected  !== undefined && { is_protected }),
-        ...(is_featured   !== undefined && {is_featured}),
-        ...(shopify_url   !== undefined && {shopify_url}),
+        ...(is_featured   !== undefined && { is_featured }),
+        ...(shopify_url   !== undefined && { shopify_url }),
         ...(status === "published" && {
           published_at: published_at ?? new Date().toISOString(),
         }),
@@ -124,10 +142,16 @@ export async function PATCH(
         ...passwordUpdate,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", id);
+      .eq("id", id)
+      .select("id")
+      .maybeSingle();
 
     if (updateError) {
       return Response.json({ error: updateError.message }, { status: 400 });
+    }
+
+    if (!updated) {
+      return Response.json({ error: "Article not found." }, { status: 404 });
     }
 
     // ── Replace article_tags ──────────────────────────────────────────────────
@@ -150,21 +174,38 @@ export async function PATCH(
 
     return Response.json({ success: true });
   } catch (err) {
-    console.error("PATCH /api/admin/articles/id/[id] error:", err);
+    console.error("PATCH /api/admin/articles/edit/[id] error:", err);
     return Response.json({ error: "Server error." }, { status: 500 });
   }
 }
 
-// DELETE /api/admin/articles/id/[id]
+// DELETE /api/admin/articles/edit/[id]
 export async function DELETE(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   try {
     const { id } = await context.params;
 
-    if (!id) {
-      return Response.json({ error: "Article id is required." }, { status: 400 });
+    if (!id || !isValidUuid(id)) {
+      return Response.json({ error: "Invalid article id." }, { status: 400 });
+    }
+
+    const { data: existing, error: fetchError } = await supabaseAdmin
+      .from("articles")
+      .select("id")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (fetchError) {
+      return Response.json({ error: fetchError.message }, { status: 400 });
+    }
+
+    if (!existing) {
+      return Response.json({ error: "Article not found." }, { status: 404 });
     }
 
     await supabaseAdmin.from("article_tags").delete().eq("article_id", id);
@@ -177,7 +218,7 @@ export async function DELETE(
 
     return Response.json({ success: true });
   } catch (err) {
-    console.error("DELETE /api/admin/articles/id/[id] error:", err);
+    console.error("DELETE /api/admin/articles/edit/[id] error:", err);
     return Response.json({ error: "Server error." }, { status: 500 });
   }
 }

@@ -1,9 +1,13 @@
 import { isShopOpen } from "@/lib/helpers/getShopStatus";
+import { requireAdmin } from "@/lib/auth/requireAdmin";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { createAuthClient } from "@/lib/supabase/serverAuth";
+import type { Shop } from "@/types/types";
 
 // GET /api/admin/shops/recent
 export async function GET() {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   try {
     // 🔹 recent shops (with review count)
     const { data, error } = await supabaseAdmin
@@ -15,55 +19,52 @@ export async function GET() {
       .order("created_at", { ascending: false })
       .limit(5);
 
-      
     if (error) {
-      return Response.json({ error: error.message }, { status: 400 });
+      console.error("GET /api/admin/shops/recent error:", error);
+      return Response.json({ error: "Failed to fetch recent shops." }, { status: 500 });
     }
 
-    // 🔹 flatten review count
-    const formatted = data?.map((shop: any) => ({
-      ...shop
-    }));
+    const formatted = data ?? [];
 
     // 🔹 total count
     const { count } = await supabaseAdmin
       .from("shops")
       .select("*", { count: "exact", head: true });
 
-    // 🔹 all shops (for stats)
+    // 🔹 only fetch hours columns needed by isShopOpen()
     const { data: allShops, error: allError } = await supabaseAdmin
       .from("shops")
-      .select("*");
+      .select("business_hours, holiday_hours");
 
     if (allError) {
-      return Response.json({ error: allError.message }, { status: 400 });
+      console.error("GET /api/admin/shops/recent stats error:", allError);
+      return Response.json({ error: "Failed to fetch shop stats." }, { status: 500 });
     }
 
     let opened = 0;
     let closed = 0;
 
     allShops?.forEach((shop) => {
-      const isOpen = isShopOpen(shop);
-
-      if (isOpen) opened++;
+      if (isShopOpen(shop as unknown as Shop)) opened++;
       else closed++;
     });
 
     return Response.json(
       {
-        data: formatted, // ✅ use formatted
+        data: formatted,
         count,
         stats: {
           opened,
           closed,
-        }
+        },
       },
-      { status: 200 }
+      { status: 200 },
     );
   } catch (err) {
+    console.error("GET /api/admin/shops/recent error:", err);
     return Response.json(
       { error: "Unexpected server error" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

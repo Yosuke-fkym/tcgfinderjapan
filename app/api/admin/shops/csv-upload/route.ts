@@ -1,7 +1,14 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth/requireAdmin";
+import {
+  isSafeOptionalHttpUrl,
+  MAX_CSV_IMPORT_ROWS,
+} from "@/lib/admin/validation";
 
-function parseBusinessHours(row: any) {
-  const parseDay = (open: string, close: string) => {
+type ShopCsvRow = Record<string, string | undefined>;
+
+function parseBusinessHours(row: ShopCsvRow) {
+  const parseDay = (open?: string, close?: string) => {
     if (!open || open === "--:--") {
       return { closed: true };
     }
@@ -23,7 +30,7 @@ function parseBusinessHours(row: any) {
   };
 }
 
-function parseHoliday(row: any) {
+function parseHoliday(row: ShopCsvRow) {
   if (row["holiday_open"] && row["holiday_close"]) {
     return {
       open: row["holiday_open"],
@@ -34,7 +41,7 @@ function parseHoliday(row: any) {
 }
 
 // 🔥 NEW: reels parser
-function parseReels(row: any) {
+function parseReels(row: ShopCsvRow) {
   if (!row.reels) return [];
 
   return row.reels
@@ -44,56 +51,97 @@ function parseReels(row: any) {
 }
 
 export async function POST(req: Request) {
-  const rows = await req.json();
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
 
-  for (const r of rows) {
-    const body = {
-      shop_name: r.shop_name,
-      shop_address: r.shop_address,
-      latitude: parseFloat(r.latitude),
-      longitude: parseFloat(r.longitude),
-      website: r.website,
-      // language_support: r.language_support,
-      description: r.description,
-      x_account_username: r.x_account_username,
-      business_hours: parseBusinessHours(r),
-      holiday_hours: parseHoliday(r),
-      area: r.area?.toLowerCase(),
-    };
+  try {
+    const rows = await req.json();
 
-    // 🟢 insert shop
-    const { data: shop, error } = await supabaseAdmin
-      .from("shops")
-      .insert(body)
-      .select()
-      .single();
-
-    if (error) {
-      return Response.json({ error: error.message }, { status: 500 });
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return Response.json(
+        { error: "CSV payload must be a non-empty array." },
+        { status: 400 },
+      );
     }
 
-    // 🟣 insert reels into shopVideos
-    const videos = parseReels(r);
+    if (rows.length > MAX_CSV_IMPORT_ROWS) {
+      return Response.json(
+        { error: `Maximum ${MAX_CSV_IMPORT_ROWS} rows per import.` },
+        { status: 400 },
+      );
+    }
 
-    if (videos.length) {
-      const videoRows = videos.map((url: string) => ({
-        shopId: shop.shop_id,
-        videoUrl: url,
-        platform: "Instagram",
-      }));
-
-      const { error: videoError } = await supabaseAdmin
-        .from("shopVideos")
-        .insert(videoRows);
-
-      if (videoError) {
+    for (const r of rows as ShopCsvRow[]) {
+      if (!isSafeOptionalHttpUrl(r?.website)) {
         return Response.json(
-          { error: videoError.message },
-          { status: 500 }
+          { error: "CSV contains an invalid website URL." },
+          { status: 400 },
         );
       }
-    }
-  }
 
-  return Response.json({ success: true });
+      const videos = parseReels(r);
+      for (const url of videos) {
+        if (!isSafeOptionalHttpUrl(url)) {
+          return Response.json(
+            { error: "CSV contains an invalid reel URL." },
+            { status: 400 },
+          );
+        }
+      }
+
+      const lat = r.latitude !== undefined ? parseFloat(r.latitude) : NaN;
+      const lng = r.longitude !== undefined ? parseFloat(r.longitude) : NaN;
+
+      const body = {
+        shop_name: r.shop_name,
+        shop_address: r.shop_address,
+        latitude: Number.isFinite(lat) ? lat : null,
+        longitude: Number.isFinite(lng) ? lng : null,
+        website: r.website,
+        description: r.description,
+        x_account_username: r.x_account_username,
+        business_hours: parseBusinessHours(r),
+        holiday_hours: parseHoliday(r),
+        area: r.area?.toLowerCase(),
+      };
+
+      // 🟢 insert shop
+      const { data: shop, error } = await supabaseAdmin
+        .from("shops")
+        .insert(body)
+        .select()
+        .single();
+
+      if (error || !shop) {
+        console.error("POST /api/admin/shops/csv-upload error:", error);
+        return Response.json({ error: "Failed to import shop row." }, { status: 500 });
+      }
+
+      // 🟣 insert reels into shopVideos
+      if (videos.length) {
+        const videoRows = videos.map((url: string) => ({
+          shopId: shop.shop_id,
+          videoUrl: url,
+          platform: "Instagram",
+        }));
+
+        const { error: videoError } = await supabaseAdmin
+          .from("shopVideos")
+          .insert(videoRows);
+
+        if (videoError) {
+          console.error("POST /api/admin/shops/csv-upload video error:", videoError);
+          return Response.json(
+            { error: "Failed to import shop videos." },
+            { status: 500 },
+          );
+        }
+      }
+    }
+
+    return Response.json({ success: true });
+  } catch (err) {
+    console.error("POST /api/admin/shops/csv-upload error:", err);
+    return Response.json({ error: "Server error" }, { status: 500 });
+  }
 }

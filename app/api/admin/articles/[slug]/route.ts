@@ -1,9 +1,14 @@
-// app/api/articles/[slug]/route.ts
-// Public GET — fetches a single published article by slug.
-// Returns is_protected flag so the detail page can decide to gate.
-// NEVER exposes password_hash to the client.
+// app/api/admin/articles/[slug]/route.ts
+// GET — fetches a single published article by slug.
+// Never exposes password_hash to clients, and blocks protected article content
+// unless the requester is an admin or holds a valid HMAC-signed access cookie.
 
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { isAdminUser } from "@/lib/auth/requireAdmin";
+import {
+  hasValidArticleAccessCookie,
+  isValidArticleSlug,
+} from "@/lib/articles/access";
 
 export async function GET(
   req: Request,
@@ -11,8 +16,8 @@ export async function GET(
 ) {
   const { slug } = await params;
 
-  if (!slug) {
-    return Response.json({ error: "Slug is required." }, { status: 400 });
+  if (!slug || !isValidArticleSlug(slug)) {
+    return Response.json({ error: "Invalid article slug." }, { status: 400 });
   }
 
   const { data, error } = await supabaseAdmin
@@ -42,7 +47,6 @@ export async function GET(
         )
       )
     `)
-    // password_hash intentionally excluded
     .eq("slug", slug)
     .eq("status", "published")
     .single();
@@ -51,5 +55,26 @@ export async function GET(
     return Response.json({ error: "Article not found." }, { status: 404 });
   }
 
-  return Response.json({ data });
+  // Always strip password_hash before anything can leave this handler.
+  const { password_hash, ...safeArticle } = data;
+
+  if (safeArticle.is_protected) {
+    const isAdmin = await isAdminUser();
+    const unlocked = password_hash
+      ? await hasValidArticleAccessCookie(slug, password_hash)
+      : false;
+
+    if (!isAdmin && !unlocked) {
+      return Response.json(
+        {
+          error: "This article is password protected.",
+          is_protected: true,
+          locked: true,
+        },
+        { status: 403 },
+      );
+    }
+  }
+
+  return Response.json({ data: safeArticle });
 }

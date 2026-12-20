@@ -1,15 +1,14 @@
 // app/[locale]/blog/[slug]/page.tsx
 
-import { createHash } from "crypto";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
-import { cookies } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import Link from "next/link";
 import PasswordGate from "@/components/admin/articles/PasswordGate";
 import { getT } from "@/lib/getT";
 // import VerticalAdBanner from "@/components/ads/VerticalAdBanner";
 import { categoryColors } from "@/lib/getArticleCategoryColor";
+import { hasValidArticleAccessCookie } from "@/lib/articles/access";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -72,25 +71,9 @@ async function fetchArticle(slug: string): Promise<Article | null> {
   return { ...raw, blog_categories };
 }
 
-// ─── Fingerprint ──────────────────────────────────────────────────────────────
-
-function makeFingerprint(passwordHash: string): string {
-  return createHash("sha256").update(passwordHash).digest("hex").slice(0, 16);
-}
-
 // ─── Access check ─────────────────────────────────────────────────────────────
 
-async function hasValidAccessCookie(
-  slug: string,
-  passwordHash: string,
-): Promise<boolean> {
-  const cookieStore = await cookies();
-  const value = cookieStore.get(`tcg_article_${slug}`)?.value;
-  if (!value) return false;
-
-  const expected = `granted:${slug}:${makeFingerprint(passwordHash)}`;
-  return value === expected;
-}
+// Delegated to shared HMAC-signed cookie verifier in @/lib/articles/access.
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -246,7 +229,7 @@ export default async function ArticleDetailPage({ params }: Props) {
   if (article.is_protected) {
     // Guard: if hash is missing despite is_protected=true, block access
     const unlocked = article.password_hash
-      ? await hasValidAccessCookie(slug, article.password_hash)
+      ? await hasValidArticleAccessCookie(slug, article.password_hash)
       : false;
 
     if (!unlocked) {

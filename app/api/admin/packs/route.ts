@@ -1,29 +1,39 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth/requireAdmin";
+import {
+  isSafeOptionalHttpUrl,
+  isValidRecordId,
+  parsePaginationParams,
+  sanitizeSearchFilter,
+} from "@/lib/admin/validation";
 
 // GET /api/admin/packs
 export async function GET(req: Request) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   const { searchParams } = new URL(req.url);
-
-  const search = searchParams.get("search");
-  const page = Number(searchParams.get("page") ?? "1");
-  const pageSize = Number(searchParams.get("pageSize") ?? "20");
-
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
+  const s = sanitizeSearchFilter(searchParams.get("search"));
+  const { page, pageSize, from, to } = parsePaginationParams(
+    searchParams.get("page"),
+    searchParams.get("pageSize"),
+    20,
+  );
 
   let query = supabaseAdmin.from("packs").select("*", { count: "exact" });
 
-  if (search && search.trim() !== "") {
-    const s = search.trim();
-
-    query = query.or(
-      `name_en.ilike.%${s}%,name_jp.ilike.%${s}%`
-    );
+  if (s !== "") {
+    query = query.or(`name_en.ilike.%${s}%,name_jp.ilike.%${s}%`);
   }
 
   const { data, error, count } = await query
     .order("release_date", { ascending: false })
     .range(from, to);
+
+  if (error) {
+    console.error("GET /api/admin/packs error:", error);
+    return Response.json({ error: "Failed to fetch packs." }, { status: 500 });
+  }
 
   return Response.json({
     data,
@@ -31,14 +41,25 @@ export async function GET(req: Request) {
     page,
     pageSize,
     totalPages: Math.ceil((count ?? 0) / pageSize),
-    error,
+    error: null,
   });
 }
 
 // POST /api/admin/packs
 export async function POST(req: Request) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
+
+    if (
+      !isSafeOptionalHttpUrl(body.ebay_url) ||
+      !isSafeOptionalHttpUrl(body.mercari_url) ||
+      !isSafeOptionalHttpUrl(body.image_url)
+    ) {
+      return Response.json({ error: "Invalid URL format." }, { status: 400 });
+    }
 
     const { data: pack, error } = await supabaseAdmin
       .from("packs")
@@ -49,15 +70,16 @@ export async function POST(req: Request) {
         image_url: body.image_url,
         release_date: body.release_date,
         ebay_url: body.ebay_url,
-        mercari_url: body.mercari_url
+        mercari_url: body.mercari_url,
       })
       .select()
       .single();
 
     if (error) {
+      console.error("POST /api/admin/packs error:", error);
       return Response.json(
-        { error: error.message },
-        { status: 400 }
+        { error: "Pack creation failed." },
+        { status: 400 },
       );
     }
 
@@ -66,26 +88,44 @@ export async function POST(req: Request) {
         success: true,
         pack,
       },
-      { status: 200 }
+      { status: 200 },
     );
-  } catch {
+  } catch (err) {
+    console.error("POST /api/admin/packs error:", err);
     return Response.json(
       { error: "Server error" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
 
 // DELETE /api/admin/packs
 export async function DELETE(req: Request) {
-  const { pack_id } = await req.json();
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
 
-  await supabaseAdmin
-    .from("packs")
-    .delete()
-    .eq("id", pack_id);
+  try {
+    const { pack_id } = await req.json();
 
-  return Response.json({
-    success: true,
-  });
+    if (!isValidRecordId(pack_id)) {
+      return Response.json({ error: "Invalid pack_id" }, { status: 400 });
+    }
+
+    const { error } = await supabaseAdmin
+      .from("packs")
+      .delete()
+      .eq("id", pack_id);
+
+    if (error) {
+      console.error("DELETE /api/admin/packs error:", error);
+      return Response.json({ error: "Failed to delete pack." }, { status: 500 });
+    }
+
+    return Response.json({
+      success: true,
+    });
+  } catch (err) {
+    console.error("DELETE /api/admin/packs error:", err);
+    return Response.json({ error: "Server error" }, { status: 500 });
+  }
 }

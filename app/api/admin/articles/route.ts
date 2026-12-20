@@ -3,16 +3,49 @@
 // POST — creates a new article. Hashes password if is_protected=true.
 
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { isAdminUser, requireAdmin } from "@/lib/auth/requireAdmin";
+import {
+  computeReadingTimeMinutes,
+  isValidArticleSlug,
+} from "@/lib/articles/access";
 import bcrypt from "bcryptjs";
+
+type ArticleRow = {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: string;
+  thumbnail_url: string | null;
+  published_at: string | null;
+  status: string;
+  is_featured: boolean;
+  is_protected: boolean;
+  category_id: string;
+  blog_categories: { id: string; name: string; slug: string } | { id: string; name: string; slug: string }[] | null;
+  article_tags: { general_blog_tags: { id: string; name: string; slug: string } | { id: string; name: string; slug: string }[] | null }[] | null;
+};
+
+const ALLOWED_ORDER_BY = new Set([
+  "published_at",
+  "created_at",
+  "updated_at",
+  "title",
+]);
+const ALLOWED_STATUSES = new Set(["draft", "published"]);
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
+  const isAdmin = await isAdminUser();
 
-  const status       = searchParams.get("status");
-  const categorySlug = searchParams.get("category");
-  const tagSlug      = searchParams.get("tag");
-  const orderBy      = searchParams.get("orderBy") ?? "created_at";
-  const ascending    = searchParams.get("order") === "asc";
+  const requestedStatus = searchParams.get("status");
+  const categorySlug    = searchParams.get("category");
+  const tagSlug         = searchParams.get("tag");
+  const rawOrderBy      = searchParams.get("orderBy") ?? "created_at";
+  const orderBy         = ALLOWED_ORDER_BY.has(rawOrderBy)
+    ? rawOrderBy
+    : "created_at";
+  const ascending       = searchParams.get("order") === "asc";
 
   let query = supabaseAdmin
     .from("articles")
@@ -44,7 +77,12 @@ export async function GET(req: Request) {
     .order("is_featured", { ascending: false })
     .order(orderBy, { ascending });
 
-  if (status)       query = query.eq("status", status);
+  // Non-admin callers may only ever read published articles.
+  if (!isAdmin) {
+    query = query.eq("status", "published");
+  } else if (requestedStatus && ALLOWED_STATUSES.has(requestedStatus)) {
+    query = query.eq("status", requestedStatus);
+  }
   if (categorySlug) query = query.eq("blog_categories.slug", categorySlug);
 
   const { data, error } = await query;
@@ -53,26 +91,43 @@ export async function GET(req: Request) {
     return Response.json({ error: error.message }, { status: 400 });
   }
 
-  let result = data ?? [];
+  let result = (data ?? []) as unknown as ArticleRow[];
 
   if (categorySlug) {
-    result = result.filter((a: any) => a.blog_categories !== null);
+    result = result.filter((a) => a.blog_categories !== null);
   }
 
   if (tagSlug) {
-    result = result.filter((a: any) =>
-      a.article_tags?.some((at: any) => at.general_blog_tags?.slug === tagSlug)
+    result = result.filter((a) =>
+      a.article_tags?.some((at) => {
+        const tag = at.general_blog_tags;
+        return Array.isArray(tag)
+          ? tag.some((t) => t.slug === tagSlug)
+          : tag?.slug === tagSlug;
+      })
     );
   }
 
-  // Never expose password_hash in list responses
-  result = result.map(({ password_hash, ...rest }: any) => rest);
+  // password_hash is not selected above; redact protected article bodies for non-admins.
+  const responseData = result.map((article) => {
+    if (!isAdmin && article.is_protected) {
+      return {
+        ...article,
+        reading_time_minutes: computeReadingTimeMinutes(article.content),
+        content: "",
+      };
+    }
+    return article;
+  });
 
-  return Response.json({ data: result });
+  return Response.json({ data: responseData });
 }
 
 // POST /api/admin/articles
 export async function POST(req: Request) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
 
@@ -103,6 +158,21 @@ export async function POST(req: Request) {
       password_hash?: string;
       shopify_url?: string | null;
     } = body;
+
+    // Validate slug & status before writing
+    if (!isValidArticleSlug(slug)) {
+      return Response.json(
+        { error: "Invalid article slug format." },
+        { status: 400 }
+      );
+    }
+
+    if (!ALLOWED_STATUSES.has(status)) {
+      return Response.json(
+        { error: "Invalid article status." },
+        { status: 400 }
+      );
+    }
 
     // Validate: protected articles must provide a password
     if (is_protected && !password_hash?.trim()) {
@@ -153,7 +223,8 @@ export async function POST(req: Request) {
     }
 
     // Strip password_hash from response
-    const { password_hash: _ph, ...safeArticle } = article;
+    const safeArticle = { ...article };
+    delete safeArticle.password_hash;
 
     return Response.json({ success: true, article: safeArticle }, { status: 200 });
   } catch (err) {

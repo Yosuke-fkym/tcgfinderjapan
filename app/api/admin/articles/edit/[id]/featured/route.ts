@@ -3,17 +3,22 @@
 // Toggles is_featured for a single article.
 
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth/requireAdmin";
+import { isValidUuid } from "@/lib/articles/access";
 import { NextRequest, NextResponse } from "next/server";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function PATCH(req: NextRequest, { params }: Params) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   try {
     const { id } = await params;
 
-    if (!id) {
+    if (!id || !isValidUuid(id)) {
       return NextResponse.json(
-        { success: false, error: "Missing article id" },
+        { success: false, error: "Invalid article id" },
         { status: 400 }
       );
     }
@@ -28,20 +33,25 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       );
     }
 
-
-
     const { data, error } = await supabaseAdmin
-      .from("articles") 
+      .from("articles")
       .update({ is_featured })
       .eq("id", id)
       .select("id, is_featured")
-      .single();
+      .maybeSingle();
 
     if (error) {
       console.error("[featured toggle] supabase error:", error);
       return NextResponse.json(
         { success: false, error: error.message },
         { status: 500 }
+      );
+    }
+
+    if (!data) {
+      return NextResponse.json(
+        { success: false, error: "Article not found" },
+        { status: 404 }
       );
     }
 

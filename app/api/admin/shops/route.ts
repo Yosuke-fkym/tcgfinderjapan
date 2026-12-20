@@ -1,15 +1,24 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth/requireAdmin";
+import {
+  extractProductFlags,
+  isSafeOptionalHttpUrl,
+  isValidRecordId,
+  parsePaginationParams,
+} from "@/lib/admin/validation";
 
 // GET /api/admin/shops
 export async function GET(req: Request) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   const { searchParams } = new URL(req.url);
-
   const area = searchParams.get("area");
-  const page = Number(searchParams.get("page") ?? "1");
-  const pageSize = Number(searchParams.get("pageSize") ?? "20");
-
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
+  const { page, pageSize, from, to } = parsePaginationParams(
+    searchParams.get("page"),
+    searchParams.get("pageSize"),
+    20,
+  );
 
   let query = supabaseAdmin
     .from("shops")
@@ -18,7 +27,7 @@ export async function GET(req: Request) {
       *,
       reviews(count)
     `,
-      { count: "exact" }
+      { count: "exact" },
     );
 
   // Area filter
@@ -30,33 +39,44 @@ export async function GET(req: Request) {
     .order("created_at", { ascending: false })
     .range(from, to);
 
+  if (error) {
+    console.error("GET /api/admin/shops error:", error);
+    return Response.json({ error: "Failed to fetch shops." }, { status: 500 });
+  }
+
   return Response.json({
     data,
     count,
     page,
     pageSize,
     totalPages: Math.ceil((count ?? 0) / pageSize),
-    error,
+    error: null,
   });
 }
+
 // POST /api/admin/shops
 export async function POST(req: Request) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   try {
-    const body = await req.json();
+    const body = (await req.json()) as Record<string, unknown>;
 
-    const flags: string[] = [];
-    const videos: string[] = body.videos || [];
+    if (!isSafeOptionalHttpUrl(body.website)) {
+      return Response.json({ error: "Invalid website URL." }, { status: 400 });
+    }
 
-    if (body.vintage) flags.push("Vintage");
-    if (body.psa) flags.push("PSA");
-    if (body.box) flags.push("BOX");
-    if (body.pokémon) flags.push("Pokémon");
-    if (body.onepiece) flags.push("ONE PIECE");
-    if (body.cashonly) flags.push("Cash only");
-    if (body.dragonball) flags.push("DRAGON BALL");
-    if (body.cardsaccepted) flags.push("Cards accepted");
+    const flags = extractProductFlags(body);
+    const videos: string[] = Array.isArray(body.videos)
+      ? body.videos.filter((u): u is string => typeof u === "string")
+      : [];
 
-    
+    for (const url of videos) {
+      if (!isSafeOptionalHttpUrl(url)) {
+        return Response.json({ error: "Invalid video URL." }, { status: 400 });
+      }
+    }
+
     // ✅ 1. Create shop
     const { data: shop, error: shopError } = await supabaseAdmin
       .from("shops")
@@ -71,15 +91,16 @@ export async function POST(req: Request) {
         holiday_hours: body.holiday_hours,
         area: body.area,
         is_featured: body.is_featured,
-        x_account_username: body.x_account_username
+        x_account_username: body.x_account_username,
       })
       .select()
       .single();
 
     if (shopError || !shop) {
+      console.error("POST /api/admin/shops error:", shopError);
       return Response.json(
-        { error: shopError?.message || "Shop creation failed" },
-        { status: 400 }
+        { error: "Shop creation failed" },
+        { status: 400 },
       );
     }
 
@@ -105,7 +126,7 @@ export async function POST(req: Request) {
         .select("id,name")
         .in("name", flags);
 
-      const relations = flagRows?.map((flag: any) => ({
+      const relations = flagRows?.map((flag: { id: string; name: string }) => ({
         shop_id: shop.shop_id,
         flag_id: flag.id,
       }));
@@ -117,16 +138,39 @@ export async function POST(req: Request) {
 
     return Response.json({ success: true, shop }, { status: 200 });
   } catch (err) {
+    console.error("POST /api/admin/shops error:", err);
     return Response.json({ error: "Server error" }, { status: 500 });
   }
 }
 
 // PATCH /api/admin/shops
 export async function PATCH(req: Request) {
-  try {
-    const body = await req.json();
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
 
-    const { shop_id, videos } = body;
+  try {
+    const body = (await req.json()) as Record<string, unknown>;
+    const shop_id = body.shop_id;
+
+    if (!isValidRecordId(shop_id)) {
+      return Response.json({ error: "Invalid shop_id." }, { status: 400 });
+    }
+
+    if (!isSafeOptionalHttpUrl(body.website)) {
+      return Response.json({ error: "Invalid website URL." }, { status: 400 });
+    }
+
+    const videos = Array.isArray(body.videos)
+      ? body.videos.filter((u): u is string => typeof u === "string")
+      : undefined;
+
+    if (videos) {
+      for (const url of videos) {
+        if (!isSafeOptionalHttpUrl(url)) {
+          return Response.json({ error: "Invalid video URL." }, { status: 400 });
+        }
+      }
+    }
 
     // ✅ 1. Update shop
     const { error: updateError } = await supabaseAdmin
@@ -136,7 +180,6 @@ export async function PATCH(req: Request) {
         shop_address: body.shop_address,
         latitude: body.latitude,
         longitude: body.longitude,
-        // language_support: body.language_support,
         description: body.description,
         website: body.website,
         is_featured: body.is_featured,
@@ -148,9 +191,10 @@ export async function PATCH(req: Request) {
       .eq("shop_id", shop_id);
 
     if (updateError) {
+      console.error("PATCH /api/admin/shops error:", updateError);
       return Response.json(
-        { error: updateError.message },
-        { status: 400 }
+        { error: "Failed to update shop." },
+        { status: 400 },
       );
     }
 
@@ -162,8 +206,8 @@ export async function PATCH(req: Request) {
         .eq("shopId", shop_id);
 
       const videoRows = videos
-        .filter((url: string) => url.trim() !== "")
-        .map((url: string) => ({
+        .filter((url) => url.trim() !== "")
+        .map((url) => ({
           shopId: shop_id,
           videoUrl: url,
           platform: "Instagram",
@@ -176,16 +220,36 @@ export async function PATCH(req: Request) {
 
     return Response.json({ success: true });
   } catch (err) {
+    console.error("PATCH /api/admin/shops error:", err);
     return Response.json({ error: "Server error" }, { status: 500 });
   }
 }
 
 // DELETE /api/admin/shops
 export async function DELETE(req: Request) {
-  // const supabase = await createAuthClient();
-  const { shop_id } = await req.json();
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
 
-  await supabaseAdmin.from("shops").delete().eq("shop_id", shop_id);
+  try {
+    const { shop_id } = await req.json();
 
-  return Response.json({ success: true });
+    if (!isValidRecordId(shop_id)) {
+      return Response.json({ error: "Invalid shop_id." }, { status: 400 });
+    }
+
+    const { error } = await supabaseAdmin
+      .from("shops")
+      .delete()
+      .eq("shop_id", shop_id);
+
+    if (error) {
+      console.error("DELETE /api/admin/shops error:", error);
+      return Response.json({ error: "Failed to delete shop." }, { status: 500 });
+    }
+
+    return Response.json({ success: true });
+  } catch (err) {
+    console.error("DELETE /api/admin/shops error:", err);
+    return Response.json({ error: "Server error" }, { status: 500 });
+  }
 }

@@ -1,16 +1,24 @@
 import CardForm from "@/components/admin/cards/CardForm";
-import { notFound } from "next/navigation";
+import { requireAdmin } from "@/lib/auth/requireAdmin";
+import { isValidRecordId } from "@/lib/admin/validation";
+import { supabaseAdmin } from "@/lib/supabase/admin";
+import { notFound, redirect } from "next/navigation";
 
-// Uses the real GET /api/admin/cards/[id] route, which returns { data, error }.
 async function getCard(id: string) {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  const res = await fetch(`${baseUrl}/api/admin/cards/${id}`, {
-    cache: "no-store",
-  });
+  if (!isValidRecordId(id)) return null;
 
-  if (!res.ok) return null;
-  const result = await res.json();
-  return result.data || null;
+  const { data, error } = await supabaseAdmin
+    .from("cards")
+    .select(`*, card_product_flags(product_flags(id, name))`)
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error) {
+    console.error("Admin edit card load error:", error);
+    return null;
+  }
+
+  return data || null;
 }
 
 export async function generateMetadata({
@@ -18,7 +26,7 @@ export async function generateMetadata({
 }: {
   params: Promise<{ locale: string; id: string }>;
 }) {
-  const { locale } = await params;
+  const { id } = await params;
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL;
 
   return {
@@ -29,7 +37,7 @@ export async function generateMetadata({
       follow: false,
     },
     alternates: {
-      canonical: `${baseUrl}/admin/cards/edit/${(await params).id}`,
+      canonical: `${baseUrl}/admin/cards/edit/${id}`,
     },
   };
 }
@@ -39,6 +47,9 @@ export default async function EditCardPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const auth = await requireAdmin();
+  if (!auth.ok) redirect("/");
+
   const { id } = await params;
   const card = await getCard(id);
 

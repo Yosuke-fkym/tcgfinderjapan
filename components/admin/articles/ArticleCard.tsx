@@ -13,6 +13,7 @@ export type ArticleCardData = {
   thumbnail_url: string | null;
   published_at: string | null;
   status: string;
+  reading_time_minutes?: number;
   blog_categories: {
     id: string;
     name: string;
@@ -42,7 +43,7 @@ export function ArticleCard({
   article: ArticleCardData;
   locale: string;
 }) {
-  const readTime = estimateReadingTime(article.content);
+  const readTime = article.reading_time_minutes ?? estimateReadingTime(article.content);
 
   return (
     <Link

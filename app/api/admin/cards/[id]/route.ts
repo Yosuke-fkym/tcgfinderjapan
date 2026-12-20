@@ -1,8 +1,45 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth/requireAdmin";
+import {
+  extractProductFlags,
+  isSafeOptionalHttpUrl,
+  isValidRecordId,
+  pickAllowedFields,
+} from "@/lib/admin/validation";
+
+const ALLOWED_CARD_UPDATE_FIELDS = [
+  "card_name",
+  "pack_name",
+  "slug",
+  "card_number",
+  "illustrator_name",
+  "article_id",
+  "ebay_raw_url",
+  "ebay_slab_url",
+  "mercari_raw_url",
+  "mercari_slab_url",
+  "card_image",
+] as const;
+
+const CARD_URL_FIELDS = [
+  "ebay_raw_url",
+  "ebay_slab_url",
+  "mercari_raw_url",
+  "mercari_slab_url",
+] as const;
 
 // GET /api/admin/cards/[id] - Get a card by ID
-export async function GET(req: Request, { params }: any) {
+export async function GET(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
   const { id } = await params;
+  if (!isValidRecordId(id)) {
+    return Response.json({ error: "Invalid card id" }, { status: 400 });
+  }
 
   const { data, error } = await supabaseAdmin
     .from("cards")
@@ -10,84 +47,86 @@ export async function GET(req: Request, { params }: any) {
     .eq("id", id)
     .maybeSingle();
 
-  return Response.json({ data, error });
+  if (error) {
+    console.error("GET /api/admin/cards/[id] error:", error);
+    return Response.json({ error: "Failed to fetch card." }, { status: 500 });
+  }
+
+  return Response.json({ data, error: null });
 }
 
 // PATCH /api/admin/cards/[id] - Update a card by ID
-export async function PATCH(req: Request, { params }: any) {
-  const body = await req.json();
-  const { id } = await params;
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
 
-    // -------- detect flags --------
-  const flags = [];
-
-  if (body.vintage) flags.push("Vintage");
-  if (body.psa) flags.push("PSA");
-  if (body.box) flags.push("BOX");
-  if (body.pokémon) flags.push("Pokémon");
-  if (body.onepiece) flags.push("ONE PIECE");
-  if (body.cashonly) flags.push("Cash only");
-    if (body.dragonball) flags.push("DRAGON BALL");
-    if (body.cardsaccepted) flags.push("Cards accepted");
-
-  const uniqueFlags = [...new Set(flags)];
-
-  const removeImage = body.removeImage;
-
-  // remove non-column fields from the update body
-  delete body.removeImage;
-  delete body.card_id;
-
-  // remove flags from shop body
-  delete body.vintage;
-  delete body.psa;
-  delete body.box;
-  delete body.pokémon;
-  delete body.onepiece;
-  delete body.cashonly;
-  delete body.dragonball;
-  delete body.cardsaccepted;
-  delete body.videos;
-  delete body.removeIcon;
-
-  // -------- update card --------
-  const { data: card, error } = await supabaseAdmin
-    .from("cards")
-    .update({
-      ...body,
-      ...(removeImage && {
-        card_image: null,
-      }),
-    })
-    .eq("id", id)
-    .select()
-    .single();
-
-  if (error) {
-    return Response.json({ error });
-  }
-
-  // -------- update flags --------
-  await supabaseAdmin.from("card_product_flags").delete().eq("id", id);
-
-  if (uniqueFlags.length) {
-    const { data: flagRows } = await supabaseAdmin
-      .from("product_flags")
-      .select("id, name")
-      .in("name", uniqueFlags);
-
-    const relations = flagRows?.map((flag: any) => ({
-      card_id: id,
-      product_flag_id: flag.id,
-    }));
-
-    if (relations?.length) {
-      await supabaseAdmin.from("card_product_flags").insert(relations);
+  try {
+    const { id } = await params;
+    if (!isValidRecordId(id)) {
+      return Response.json({ error: "Invalid card id" }, { status: 400 });
     }
-  }
 
-  return Response.json({
-    success: true,
-    card,
-  });
+    const body = (await req.json()) as Record<string, unknown>;
+
+    for (const field of CARD_URL_FIELDS) {
+      if (!isSafeOptionalHttpUrl(body[field])) {
+        return Response.json(
+          { error: `Invalid URL for ${field}` },
+          { status: 400 },
+        );
+      }
+    }
+
+    const uniqueFlags = extractProductFlags(body);
+    const removeImage = body.removeImage;
+    const updatePayload = pickAllowedFields(body, ALLOWED_CARD_UPDATE_FIELDS);
+
+    // -------- update card --------
+    const { data: card, error } = await supabaseAdmin
+      .from("cards")
+      .update({
+        ...updatePayload,
+        ...(Boolean(removeImage) && {
+          card_image: null,
+        }),
+      })
+      .eq("id", id)
+      .select()
+      .single();
+
+    if (error) {
+      console.error("PATCH /api/admin/cards/[id] error:", error);
+      return Response.json({ error: "Failed to update card." }, { status: 400 });
+    }
+
+    // -------- update flags --------
+    await supabaseAdmin.from("card_product_flags").delete().eq("id", id);
+
+    if (uniqueFlags.length) {
+      const { data: flagRows } = await supabaseAdmin
+        .from("product_flags")
+        .select("id, name")
+        .in("name", uniqueFlags);
+
+      const relations = flagRows?.map((flag: { id: string; name: string }) => ({
+        card_id: id,
+        product_flag_id: flag.id,
+      }));
+
+      if (relations?.length) {
+        await supabaseAdmin.from("card_product_flags").insert(relations);
+      }
+    }
+
+    return Response.json({
+      success: true,
+      card,
+    });
+  } catch (err) {
+    console.error("PATCH /api/admin/cards/[id] error:", err);
+    return Response.json({ error: "Server error" }, { status: 500 });
+  }
 }

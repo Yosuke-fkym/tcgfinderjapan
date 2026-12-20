@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { requireAdmin } from "@/lib/auth/requireAdmin";
+import { isValidRecordId } from "@/lib/admin/validation";
+
+const ALLOWED_REPORT_STATUSES = new Set(["pending", "resolved", "dismissed"]);
 
 export async function GET() {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
 
   const { data, error } = await supabaseAdmin
     .from("review_reports")
@@ -17,7 +23,6 @@ export async function GET() {
         shop_id,
         user_id,
         comment,
-        user_id,
         rating,
         photo_url,
         posted_at,
@@ -27,49 +32,70 @@ export async function GET() {
     .order("created_at", { ascending: false });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("GET /api/admin/shops/review-reports error:", error);
+    return NextResponse.json({ error: "Failed to fetch review reports." }, { status: 500 });
   }
 
   return NextResponse.json(data);
 }
 
-
 // Admin action to delete the review and mark the report as resolved
-export async function DELETE(req: Request){
+export async function DELETE(req: Request) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
+  try {
     const { reviewId, reportId } = await req.json();
 
-    if(!reviewId || !reportId){
-        return NextResponse.json({error: "Missing reviewId or reportId"},{ status: 400});
+    if (!isValidRecordId(reviewId) || !isValidRecordId(reportId)) {
+      return NextResponse.json({ error: "Invalid reviewId or reportId" }, { status: 400 });
     }
 
-    const {error: deleteReviewError} = await supabaseAdmin
-    .from("reviews")
-    .delete()
-    .eq("id", reviewId);
+    const { error: deleteReviewError } = await supabaseAdmin
+      .from("reviews")
+      .delete()
+      .eq("id", reviewId);
 
-    if(deleteReviewError){
-        return NextResponse.json({error: deleteReviewError.message}, {status: 500});
+    if (deleteReviewError) {
+      console.error("DELETE /api/admin/shops/review-reports error:", deleteReviewError);
+      return NextResponse.json({ error: "Failed to delete review." }, { status: 500 });
     }
-    return NextResponse.json({message: "Review deleted and report resolved"});
+
+    return NextResponse.json({ message: "Review deleted and report resolved" });
+  } catch (err) {
+    console.error("DELETE /api/admin/shops/review-reports error:", err);
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
+  }
 }
 
+export async function POST(req: Request) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
 
-export async function POST(req: Request){
+  try {
     const { reportId, status } = await req.json();
 
-    if(!reportId){
-        return NextResponse.json({error: "Missing reportId"},{ status: 400});
+    if (!isValidRecordId(reportId)) {
+      return NextResponse.json({ error: "Invalid reportId" }, { status: 400 });
     }
 
-    const {error} = await supabaseAdmin
-    .from("review_reports")
-    .update({ status: status })
-    .eq("id", reportId);
-
-
-    if(error){
-        
-        return NextResponse.json({error: error.message}, {status: 500});
+    if (typeof status !== "string" || !ALLOWED_REPORT_STATUSES.has(status)) {
+      return NextResponse.json({ error: "Invalid status" }, { status: 400 });
     }
-    return NextResponse.json({message: "Report marked as " + status});
+
+    const { error } = await supabaseAdmin
+      .from("review_reports")
+      .update({ status })
+      .eq("id", reportId);
+
+    if (error) {
+      console.error("POST /api/admin/shops/review-reports error:", error);
+      return NextResponse.json({ error: "Failed to update report." }, { status: 500 });
+    }
+
+    return NextResponse.json({ message: "Report marked as " + status });
+  } catch (err) {
+    console.error("POST /api/admin/shops/review-reports error:", err);
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
+  }
 }
