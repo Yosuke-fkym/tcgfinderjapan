@@ -37,7 +37,7 @@ export async function generateMetadata({
       follow: false,
     },
     alternates: {
-      canonical: `${baseUrl}/admin/pack/edit/${id}`,
+      canonical: `${baseUrl}/admin/packs/edit/${id}`,
     },
   };
 }

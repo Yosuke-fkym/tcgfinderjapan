@@ -138,7 +138,7 @@ export default async function TagPage({ params }: Props) {
             aria-label="Breadcrumb"
           >
             <Link
-              href={`/blog`}
+              href="/"
               className="hover:text-amber-600 transition-colors"
             >
               {t.blogTag.breadcrumb.blog}

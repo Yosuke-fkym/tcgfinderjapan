@@ -136,7 +136,7 @@ export default async function CategoryPage({ params }: Props) {
             aria-label="Breadcrumb"
           >
             <Link
-              href={`/blog`}
+              href="/"
               className="hover:text-amber-600 transition-colors"
             >
               {t.blogCategory.breadcrumb.blog}

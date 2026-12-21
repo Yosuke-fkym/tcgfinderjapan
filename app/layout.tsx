@@ -31,12 +31,12 @@ export const metadata:Metadata = {
     title: "Japan Card Shop Map | Find Trading Card Shops Near You",
     description:
       "Explore trading card shops across Japan using an interactive map. Discover Pokémon card stores, filter by area, and find top-rated shops.",
-    url: "https://tcgfinderjapan.com",
+    url: "https://www.tcgfinderjapan.com",
     siteName: "TCG Finder Japan",
     locale: "en_US",
     images: [
     {
-      url: "https://tcgfinderjapan.com/og.png",
+      url: "https://www.tcgfinderjapan.com/og.png",
       width: 1200,
       height: 630,
     },

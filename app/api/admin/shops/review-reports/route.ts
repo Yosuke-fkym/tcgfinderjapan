@@ -62,6 +62,20 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: "Failed to delete review." }, { status: 500 });
     }
 
+    // Mark report as resolved if it was not removed by ON DELETE CASCADE.
+    const { error: resolveError } = await supabaseAdmin
+      .from("review_reports")
+      .update({ status: "resolved" })
+      .eq("id", reportId);
+
+    if (resolveError) {
+      console.error("DELETE /api/admin/shops/review-reports status update error:", resolveError);
+      return NextResponse.json(
+        { error: "Review deleted, but failed to update report status." },
+        { status: 500 },
+      );
+    }
+
     return NextResponse.json({ message: "Review deleted and report resolved" });
   } catch (err) {
     console.error("DELETE /api/admin/shops/review-reports error:", err);

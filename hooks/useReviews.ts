@@ -113,13 +113,20 @@ const formatted = reviewsArray.map((r: any) => {
       })
     );
 
+    let shouldRollback = false;
     try {
-      await fetch(`/api/shops/${shopId}/review/${reviewId}/like`, {
+      const res = await fetch(`/api/shops/${shopId}/review/${reviewId}/like`, {
         method: "POST",
       });
+      if (!res.ok) {
+        shouldRollback = true;
+      }
     } catch {
-      fetchReviews(); // rollback safe
+      shouldRollback = true;
     } finally {
+      if (shouldRollback) {
+        await fetchReviews(); // rollback safe
+      }
       setLikingIds((prev) =>
         prev.filter((id) => id !== reviewId)
       );

@@ -104,7 +104,15 @@ export async function PATCH(
     }
 
     // -------- update flags --------
-    await supabaseAdmin.from("card_product_flags").delete().eq("id", id);
+    const { error: deleteFlagsError } = await supabaseAdmin
+      .from("card_product_flags")
+      .delete()
+      .eq("card_id", id);
+
+    if (deleteFlagsError) {
+      console.error("PATCH /api/admin/cards/[id] flag delete error:", deleteFlagsError);
+      return Response.json({ error: "Failed to update card flags." }, { status: 500 });
+    }
 
     if (uniqueFlags.length) {
       const { data: flagRows } = await supabaseAdmin

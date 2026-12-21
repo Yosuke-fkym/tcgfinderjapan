@@ -2,6 +2,25 @@ import { createAuthClient } from "@/lib/supabase/serverAuth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextRequest, NextResponse } from "next/server";
 import { detectLang } from "@/lib/langTranslation/util";
+import { isValidRecordId } from "@/lib/admin/validation";
+
+const MAX_REVIEW_PHOTOS = 20;
+
+function isValidRating(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 5;
+}
+
+function isSafeHttpUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 type PublicReviewer = {
   id: string;
@@ -72,15 +91,11 @@ export async function GET(
 // ✅ POST → add OR update review
 export async function POST(
   req: NextRequest,
-  { params }: { params: any }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const supabase = await createAuthClient();
   const { id: shopId } = await params;
-  
 
-  const body = await req.json();
-  const { rating, comment, photo_url, selection_rating, price_rating } = body;
-  
   const {
     data: { user },
     error: userError,
@@ -90,35 +105,92 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { data: existing } = await supabase
-    .from("reviews")
-    .select(`*`)
-    .eq("shop_id", shopId)
-    .eq("user_id", user.id)
-    .single();
+  if (!isValidRecordId(shopId)) {
+    return NextResponse.json({ error: "Invalid shop ID." }, { status: 400 });
+  }
+
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid request payload." }, { status: 400 });
+  }
+
+  const { rating, comment, photo_url, selection_rating, price_rating } = body as Record<string, unknown>;
+
+  if (rating !== undefined && rating !== null && !isValidRating(rating)) {
+    return NextResponse.json(
+      { error: "Rating must be an integer between 1 and 5." },
+      { status: 400 },
+    );
+  }
 
   // ✅ fallback for old rating
   const finalSelection = selection_rating ?? rating;
   const finalPrice = price_rating ?? rating;
 
+  if (!isValidRating(finalSelection) || !isValidRating(finalPrice)) {
+    return NextResponse.json(
+      { error: "Ratings must be integers between 1 and 5." },
+      { status: 400 },
+    );
+  }
+
+  let validatedPhotos: string[] | undefined = undefined;
+  if (photo_url !== undefined && photo_url !== null) {
+    if (!Array.isArray(photo_url) || photo_url.length > MAX_REVIEW_PHOTOS) {
+      return NextResponse.json(
+        { error: "Invalid photo URLs." },
+        { status: 400 },
+      );
+    }
+    const sanitized: string[] = [];
+    for (const item of photo_url) {
+      if (!isSafeHttpUrl(item)) {
+        return NextResponse.json(
+          { error: "Invalid photo URL." },
+          { status: 400 },
+        );
+      }
+      sanitized.push(item.trim());
+    }
+    validatedPhotos = sanitized;
+  }
+
+  const safeComment = typeof comment === "string" ? comment : "";
+
+  const { data: existing, error: existingError } = await supabase
+    .from("reviews")
+    .select("id")
+    .eq("shop_id", shopId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (existingError) {
+    console.error("Review lookup error:", existingError);
+    return NextResponse.json(
+      { error: "Failed to save review." },
+      { status: 500 },
+    );
+  }
+
   let result;
 
-  const lang = detectLang(comment || "");
+  const lang = detectLang(safeComment);
 
   if (existing) {
     result = await supabase
       .from("reviews")
       .update({
-        comment,
-        photo_url,
-        rating,
+        comment: safeComment,
+        ...(validatedPhotos !== undefined ? { photo_url: validatedPhotos } : {}),
+        rating: rating ?? undefined,
         selection_rating: finalSelection,
         price_rating: finalPrice,
         review_text_in_langs: {
-      [lang]: comment,
-    },
+          [lang]: safeComment,
+        },
       })
       .eq("id", existing.id)
+      .eq("user_id", user.id)
       .select()
       .single();
   } else {
@@ -127,26 +199,24 @@ export async function POST(
       .insert({
         shop_id: shopId,
         user_id: user.id,
-        photo_url,
-        rating,
-        comment,
+        photo_url: validatedPhotos ?? [],
+        rating: rating ?? undefined,
+        comment: safeComment,
         selection_rating: finalSelection,
         price_rating: finalPrice,
-         review_text_in_langs: {
-      [lang]: comment,
-    },
+        review_text_in_langs: {
+          [lang]: safeComment,
+        },
       })
       .select()
       .single();
-
-      
   }
 
   if (result.error) {
-    
+    console.error("Review save error:", result.error);
     return NextResponse.json(
-      { error: result.error.message },
-      { status: 500 }
+      { error: "Failed to save review." },
+      { status: 500 },
     );
   }
 

@@ -300,7 +300,7 @@ export default async function ArticleDetailPage({ params }: Props) {
 
         <div className="absolute bottom-0 left-0 right-0 px-[clamp(1.25rem,5vw,4rem)] pb-10 max-w-225 mx-auto">
           <Link
-            href={`/blog`}
+            href="/"
             className="inline-flex items-center gap-1.5 text-white/65 text-xs font-medium tracking-widest uppercase mb-5 hover:text-white transition-colors"
           >
             ← {t.blogArticle.hero.backToArticles}
@@ -362,7 +362,7 @@ export default async function ArticleDetailPage({ params }: Props) {
           aria-label="Breadcrumb"
         >
           <Link
-            href={`/blog`}
+            href="/"
             className="hover:text-[#C8861A] transition-colors"
           >
             {t.blogArticle.breadcrumb.articles}
